@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Plateforme | Gestion Stock</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    <div class="page-shell">
+        <header class="hero">
+            <div>
+                <p class="eyebrow">Plateforme</p>
+                <h1>Gerez vos produits, categories et mouvements sur une page dediee.</h1>
+                <p class="hero-copy">Cette interface regroupe les operations quotidiennes de gestion de stock, les statistiques, les alertes et l historique.</p>
+            </div>
+            <div class="hero-card">
+                <p class="hero-card-label">Navigation</p>
+                <strong>Catalogue produits</strong>
+                <strong>Mouvements de stock</strong>
+                <strong>Historique et pagination</strong>
+                <a class="ghost-button link-button" href="{{ url_for('auth_page') }}">Retour a l authentification</a>
+            </div>
+        </header>
+
+        <main class="grid-layout" id="platform-shell">
+            <section class="panel auth-panel">
+                <div class="panel-heading">
+                    <h2>Session</h2>
+                    <button id="logout-button" class="ghost-button" type="button">Deconnexion</button>
+                </div>
+                <p id="session-copy" class="status-text">Plateforme active.</p>
+                <p id="auth-status" class="status-text">Connectez-vous pour synchroniser les donnees.</p>
+            </section>
+
+            <section class="panel stats-panel">
+                <div class="panel-heading">
+                    <h2>Vue rapide</h2>
+                    <button id="refresh-button" class="ghost-button" type="button">Actualiser</button>
+                </div>
+                <div class="stat-grid">
+                    <article class="stat-card">
+                        <span>Produits</span>
+                        <strong id="stat-produits">0</strong>
+                    </article>
+                    <article class="stat-card">
+                        <span>Alertes</span>
+                        <strong id="stat-alertes">0</strong>
+                    </article>
+                    <article class="stat-card">
+                        <span>Valeur stock</span>
+                        <strong id="stat-valeur">0 FCFA</strong>
+                    </article>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <h2>Categories</h2>
+                </div>
+                <form id="category-form" class="stack-form compact-form">
+                    <input type="hidden" name="id">
+                    <label>
+                        <span>Nom</span>
+                        <input type="text" name="nom" required>
+                    </label>
+                    <label>
+                        <span>Description</span>
+                        <input type="text" name="description">
+                    </label>
+                    <div class="button-row">
+                        <button type="submit">Enregistrer</button>
+                        <button type="button" id="reset-category" class="ghost-button">Vider</button>
+                    </div>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Nom</th><th>Description</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="categories-body"></tbody>
+                    </table>
+                </div>
+                <div class="pagination-row">
+                    <button type="button" class="ghost-button" id="categories-prev">Precedent</button>
+                    <span id="categories-page">Page 1 / 1</span>
+                    <button type="button" class="ghost-button" id="categories-next">Suivant</button>
+                </div>
+            </section>
+
+            <section class="panel wide-panel">
+                <div class="panel-heading">
+                    <h2>Produits</h2>
+                </div>
+                <form id="product-form" class="stack-form product-grid">
+                    <input type="hidden" name="id">
+                    <label>
+                        <span>Nom</span>
+                        <input type="text" name="nom" required>
+                    </label>
+                    <label>
+                        <span>Description</span>
+                        <input type="text" name="description">
+                    </label>
+                    <label>
+                        <span>Prix unitaire</span>
+                        <input type="number" min="0" step="0.01" name="prix_unitaire" required>
+                    </label>
+                    <label>
+                        <span>Seuil alerte</span>
+                        <input type="number" min="0" name="seuil_alerte" value="5">
+                    </label>
+                    <label>
+                        <span>Categorie</span>
+                        <select name="categorie_id" id="product-category" required></select>
+                    </label>
+                    <div class="button-row align-end">
+                        <button type="submit">Enregistrer</button>
+                        <button type="button" id="reset-product" class="ghost-button">Vider</button>
+                    </div>
+                </form>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Nom</th><th>Categorie</th><th>Prix</th><th>Stock</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody id="products-body"></tbody>
+                    </table>
+                </div>
+                <div class="pagination-row">
+                    <button type="button" class="ghost-button" id="products-prev">Precedent</button>
+                    <span id="products-page">Page 1 / 1</span>
+                    <button type="button" class="ghost-button" id="products-next">Suivant</button>
+                </div>
+            </section>
+
+            <section class="panel">
+                <div class="panel-heading">
+                    <h2>Mouvement</h2>
+                </div>
+                <form id="movement-form" class="stack-form compact-form">
+                    <label>
+                        <span>Produit</span>
+                        <select name="produit_id" id="movement-product" required></select>
+                    </label>
+                    <label>
+                        <span>Type</span>
+                        <select name="type_mouvement">
+                            <option value="entree">Entree</option>
+                            <option value="sortie">Sortie</option>
+                        </select>
+                    </label>
+                    <label>
+                        <span>Quantite</span>
+                        <input type="number" min="1" name="quantite" required>
+                    </label>
+                    <label>
+                        <span>Motif</span>
+                        <input type="text" name="motif">
+                    </label>
+                    <button type="submit">Valider</button>
+                </form>
+            </section>
+
+            <section class="panel wide-panel">
+                <div class="panel-heading">
+                    <h2>Historique</h2>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Date</th><th>Produit</th><th>Utilisateur</th><th>Type</th><th>Quantite</th><th>Motif</th></tr>
+                        </thead>
+                        <tbody id="history-body"></tbody>
+                    </table>
+                </div>
+                <div class="pagination-row">
+                    <button type="button" class="ghost-button" id="history-prev">Precedent</button>
+                    <span id="history-page">Page 1 / 1</span>
+                    <button type="button" class="ghost-button" id="history-next">Suivant</button>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

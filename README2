@@ -1,0 +1,22 @@
+# Gestion de Stock
+
+Application web Flask pour gérer produits, catégories et mouvements de stock.
+
+## Installation
+
+1. Cloner le projet
+git clone https://github.com/votre-username/gestion-stock.git
+cd gestion-stock
+
+2. Créer l'environnement virtuel
+python -m venv venv
+venv\Scripts\activate
+
+3. Installer les dépendances
+pip install -r requirements.txt
+
+4. Lancer l'application
+python app.py
+
+5. Ouvrir dans le navigateur
+http://localhost:5000
