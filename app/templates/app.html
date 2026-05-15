@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Gestion des Stock</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    <div class="app-shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <p class="eyebrow">Gestion des Stock</p>
+                <strong id="company-name">Inventory Control</strong>
+            </div>
+
+            <nav class="sidebar-nav" id="sidebar-nav">
+                <button type="button" class="nav-link is-active" data-view-link="dashboard">Dashboard</button>
+                <button type="button" class="nav-link" data-view-link="inventory">Inventory</button>
+                <button type="button" class="nav-link" data-view-link="products">Products</button>
+                <button type="button" class="nav-link" data-view-link="movements">Movements</button>
+                <button type="button" class="nav-link" data-view-link="users" data-role-min="Admin">Users</button>
+                <button type="button" class="nav-link" data-view-link="settings" data-role-min="Admin">Settings</button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <p id="session-copy" class="status-text">Loading session...</p>
+                <button type="button" id="logout-button" class="ghost-button full-width">Logout</button>
+            </div>
+        </aside>
+
+        <div class="main-panel">
+            <header class="topbar">
+                <div>
+                    <p class="section-kicker" id="view-kicker">Operations</p>
+                    <h1 id="view-title">Dashboard</h1>
+                </div>
+                <button type="button" id="refresh-button" class="ghost-button">Refresh</button>
+            </header>
+
+            <main class="content-stack">
+                <section class="view is-active" data-view="dashboard">
+                    <div class="stats-grid">
+                        <article class="stat-card">
+                            <span>Total products</span>
+                            <strong id="stat-products">0</strong>
+                        </article>
+                        <article class="stat-card">
+                            <span>Low stock</span>
+                            <strong id="stat-low-stock">0</strong>
+                        </article>
+                        <article class="stat-card">
+                            <span>Today inbound</span>
+                            <strong id="stat-inbound">0</strong>
+                        </article>
+                        <article class="stat-card">
+                            <span>Today outbound</span>
+                            <strong id="stat-outbound">0</strong>
+                        </article>
+                    </div>
+
+                    <section class="panel">
+                        <div class="panel-heading">
+                            <div>
+                                <p class="section-kicker">Activity</p>
+                                <h2>Recent movements</h2>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Product</th>
+                                        <th>Type</th>
+                                        <th>Qty</th>
+                                        <th>After</th>
+                                        <th>User</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="recent-movements-body"></tbody>
+                            </table>
+                        </div>
+                        <div id="recent-movements-empty" class="empty-state" hidden>No stock movement recorded yet.</div>
+                    </section>
+                </section>
+
+                <section class="view" data-view="inventory">
+                    <section class="panel">
+                        <div class="panel-heading">
+                            <div>
+                                <p class="section-kicker">Inventory</p>
+                                <h2>Current stock</h2>
+                            </div>
+                        </div>
+                        <div class="toolbar">
+                            <input type="search" id="inventory-search" placeholder="Search by product name or SKU">
+                            <label class="checkbox-chip">
+                                <input type="checkbox" id="inventory-low-stock">
+                                <span>Low stock only</span>
+                            </label>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>SKU</th>
+                                        <th>Product</th>
+                                        <th>Category</th>
+                                        <th>Current stock</th>
+                                        <th>Status</th>
+                                        <th>Last movement</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="inventory-body"></tbody>
+                            </table>
+                        </div>
+                        <div id="inventory-empty" class="empty-state" hidden>No inventory matches the current filters.</div>
+                    </section>
+                </section>
+
+                <section class="view" data-view="products">
+                    <section class="panel action-panel">
+                        <div class="panel-heading">
+                            <div>
+                                <p class="section-kicker">Catalog</p>
+                                <h2>Product management</h2>
+                            </div>
+                        </div>
+                        <form id="product-form" class="product-form">
+                            <input type="hidden" name="id">
+                            <label>
+                                <span>SKU</span>
+                                <input type="text" name="sku" required>
+                            </label>
+                            <label>
+                                <span>Product name</span>
+                                <input type="text" name="name" required>
+                            </label>
+                            <label>
+                                <span>Category</span>
+                                <select name="category_id" id="product-category" required></select>
+                            </label>
+                            <label>
+                                <span>Unit price</span>
+                                <input type="number" step="0.01" min="0" name="price" required>
+                            </label>
+                            <label>
+                                <span>Low stock threshold</span>
+                                <input type="number" min="0" name="low_stock_threshold" value="5" required>
+                            </label>
+                            <label class="full-span">
+                                <span>Description</span>
+                                <textarea name="description" rows="3"></textarea>
+                            </label>
+                            <div class="button-row full-span">
+                                <button type="submit">Save product</button>
+                                <button type="button" id="reset-product" class="ghost-button">Clear</button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <section class="panel">
+                        <div class="toolbar">
+                            <input type="search" id="products-search" placeholder="Search products">
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>SKU</th>
+                                        <th>Name</th>
+                                        <th>Category</th>
+                                        <th>Stock</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="products-body"></tbody>
+                            </table>
+                        </div>
+                        <div id="products-empty" class="empty-state" hidden>No products found.</div>
+                    </section>
+                </section>
+
+                <section class="view" data-view="movements">
+                    <section class="panel action-panel">
+                        <div class="panel-heading">
+                            <div>
+                                <p class="section-kicker">Stock traceability</p>
+                                <h2>Create movement</h2>
+                            </div>
+                        </div>
+                        <form id="movement-form" class="movement-form">
+                            <label>
+                                <span>Product</span>
+                                <select name="product_id" id="movement-product" required></select>
+                            </label>
+                            <label>
+                                <span>Movement type</span>
+                                <select name="movement_type" id="movement-type" required>
+                                    <option value="IN">IN</option>
+                                    <option value="OUT">OUT</option>
+                                    <option value="ADJUSTMENT" data-role-min="Admin">ADJUSTMENT</option>
+                                </select>
+                            </label>
+                            <label>
+                                <span>Quantity</span>
+                                <input type="number" min="1" name="quantity" id="movement-quantity" required>
+                            </label>
+                            <label class="full-span">
+                                <span>Reason / note</span>
+                                <textarea name="reason" rows="3"></textarea>
+                            </label>
+                            <div class="movement-preview full-span">
+                                <span>Current stock: <strong id="movement-current-stock">0</strong></span>
+                                <span>Result after submit: <strong id="movement-preview-stock">0</strong></span>
+                            </div>
+                            <div class="button-row full-span">
+                                <button type="submit" id="movement-submit">Record movement</button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <section class="panel">
+                        <div class="toolbar">
+                            <input type="search" id="movements-search" placeholder="Search movements by product, SKU, or user">
+                            <select id="movements-type-filter">
+                                <option value="">All types</option>
+                                <option value="IN">IN</option>
+                                <option value="OUT">OUT</option>
+                                <option value="ADJUSTMENT">ADJUSTMENT</option>
+                            </select>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Product</th>
+                                        <th>Type</th>
+                                        <th>Qty</th>
+                                        <th>Before</th>
+                                        <th>After</th>
+                                        <th>User</th>
+                                        <th>Reason</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="movements-body"></tbody>
+                            </table>
+                        </div>
+                        <div id="movements-empty" class="empty-state" hidden>No movements found.</div>
+                    </section>
+                </section>
+
+                <section class="view" data-view="users">
+                    <section class="panel action-panel">
+                        <div class="panel-heading">
+                            <div>
+                                <p class="section-kicker">Administration</p>
+                                <h2>User management</h2>
+                            </div>
+                        </div>
+                        <form id="user-form" class="product-form">
+                            <input type="hidden" name="id">
+                            <label>
+                                <span>Full name</span>
+                                <input type="text" name="full_name" required>
+                            </label>
+                            <label>
+                                <span>Email</span>
+                                <input type="email" name="email" required>
+                            </label>
+                            <label>
+                                <span>Role</span>
+                                <select name="role" required>
+                                    <option value="Employee">Employee</option>
+                                    <option value="Manager">Manager</option>
+                                    <option value="Admin">Admin</option>
+                                </select>
+                            </label>
+                            <label>
+                                <span>Password</span>
+                                <input type="password" name="password" minlength="8">
+                            </label>
+                            <label>
+                                <span>Status</span>
+                                <select name="is_active">
+                                    <option value="true">Active</option>
+                                    <option value="false">Inactive</option>
+                                </select>
+                            </label>
+                            <div class="button-row full-span">
+                                <button type="submit">Save user</button>
+                                <button type="button" id="reset-user" class="ghost-button">Clear</button>
+                            </div>
+                        </form>
+                    </section>
+
+                    <section class="panel">
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Name</th>
+                                        <th>Email</th>
+                                        <th>Role</th>
+                                        <th>Status</th>
+                                        <th>Last login</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="users-body"></tbody>
+                            </table>
+                        </div>
+                        <div id="users-empty" class="empty-state" hidden>No users found.</div>
+                    </section>
+                </section>
+
+                <section class="view" data-view="settings">
+                    <section class="panel action-panel">
+                        <div class="panel-heading">
+                            <div>
+                                <p class="section-kicker">System</p>
+                                <h2>Settings</h2>
+                            </div>
+                        </div>
+                        <form id="settings-form" class="stack-form">
+                            <label>
+                                <span>Company name</span>
+                                <input type="text" name="company_name" required>
+                            </label>
+                            <label>
+                                <span>Session timeout</span>
+                                <input type="text" name="session_timeout_minutes" disabled>
+                            </label>
+                            <div class="button-row">
+                                <button type="submit">Save settings</button>
+                            </div>
+                        </form>
+                    </section>
+                </section>
+            </main>
+        </div>
+    </div>
+
+    <div id="modal-root" class="modal-root" hidden>
+        <div class="modal-backdrop" data-close-modal></div>
+        <div class="modal-card">
+            <h3 id="modal-title">Confirm action</h3>
+            <p id="modal-message">Are you sure?</p>
+            <div class="button-row">
+                <button type="button" id="modal-confirm">Confirm</button>
+                <button type="button" class="ghost-button" data-close-modal>Cancel</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

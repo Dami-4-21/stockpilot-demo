@@ -1,560 +1,781 @@
-const state = {
-    token: localStorage.getItem('gestion_stock_token') || '',
-    user: JSON.parse(localStorage.getItem('gestion_stock_user') || 'null'),
-    categories: [],
-    pagedCategories: [],
-    products: [],
-    pagedProducts: [],
-    history: [],
-    pagination: {
-        categories: { page: 1, perPage: 5, totalPages: 1 },
-        products: { page: 1, perPage: 6, totalPages: 1 },
-        history: { page: 1, perPage: 8, totalPages: 1 },
-    },
+const roleRank = {
+    Employee: 1,
+    Manager: 2,
+    Admin: 3,
 };
 
-const authStatus = document.querySelector('#auth-status');
-const sessionCopy = document.querySelector('#session-copy');
-const authStage = document.querySelector('#auth-stage');
-const platformShell = document.querySelector('#platform-shell');
-const loginForm = document.querySelector('#login-form');
-const signupForm = document.querySelector('#signup-form');
-const loginTab = document.querySelector('#login-tab');
-const signupTab = document.querySelector('#signup-tab');
-const logoutButton = document.querySelector('#logout-button');
-const refreshButton = document.querySelector('#refresh-button');
-const categoryForm = document.querySelector('#category-form');
-const productForm = document.querySelector('#product-form');
-const movementForm = document.querySelector('#movement-form');
-const resetCategoryButton = document.querySelector('#reset-category');
-const resetProductButton = document.querySelector('#reset-product');
-const passwordToggles = document.querySelectorAll('[data-toggle-password]');
-const isAuthPage = Boolean(loginForm && signupForm);
-const isDashboardPage = Boolean(platformShell && categoryForm && productForm && movementForm);
+const state = {
+    user: null,
+    dashboard: null,
+    inventory: [],
+    products: [],
+    categories: [],
+    movements: [],
+    users: [],
+    settings: null,
+    activeView: "dashboard",
+    modalConfirm: null,
+    modalBusy: false,
+};
 
-function getDashboardPath() {
-    return '/gestion-stock';
+function $(selector) {
+    return document.querySelector(selector);
 }
 
-function getAuthPath() {
-    return '/auth';
+function createElement(tag, className, text) {
+    const element = document.createElement(tag);
+    if (className) {
+        element.className = className;
+    }
+    if (typeof text === "string") {
+        element.textContent = text;
+    }
+    return element;
 }
 
-function redirectTo(path) {
-    if (window.location.pathname !== path) {
-        window.location.assign(path);
-    }
-}
-
-function setPasswordVisibility(formId, visible) {
-    const form = document.getElementById(formId);
-    if (!form) {
-        return;
-    }
-
-    const passwordInput = form.querySelector('input[name="mot_de_passe"]');
-    if (!passwordInput) {
-        return;
-    }
-
-    passwordInput.type = visible ? 'text' : 'password';
-}
-
-function setStatus(message, type = '') {
-    if (!authStatus) {
-        return;
-    }
-    authStatus.textContent = message;
-    authStatus.className = `status-text ${type}`.trim();
-}
-
-function setAuthView(mode) {
-    if (!loginForm || !signupForm || !loginTab || !signupTab) {
-        return;
-    }
-    const showLogin = mode === 'login';
-    loginForm.classList.toggle('is-active', showLogin);
-    signupForm.classList.toggle('is-active', !showLogin);
-    loginTab.classList.toggle('is-active', showLogin);
-    signupTab.classList.toggle('is-active', !showLogin);
-}
-
-function updatePlatformVisibility() {
-    if (authStage && platformShell) {
-        const authenticated = Boolean(state.token);
-        authStage.hidden = authenticated;
-        platformShell.hidden = !authenticated;
-        return;
-    }
-
-    if (isAuthPage && state.token) {
-        redirectTo(getDashboardPath());
-    }
-
-    if (isDashboardPage && !state.token) {
-        redirectTo(getAuthPath());
+function clearChildren(node) {
+    while (node.firstChild) {
+        node.removeChild(node.firstChild);
     }
 }
 
 async function apiFetch(path, options = {}) {
-    const headers = {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-    };
+    const response = await fetch(path, {
+        ...options,
+        headers: {
+            "Content-Type": "application/json",
+            ...(options.headers || {}),
+        },
+        credentials: "same-origin",
+    });
 
-    if (state.token) {
-        headers.Authorization = `Bearer ${state.token}`;
+    const contentType = response.headers.get("content-type") || "";
+    const payload = contentType.includes("application/json")
+        ? await response.json()
+        : { message: "Unexpected response from the server." };
+
+    if (response.status === 401) {
+        window.location.assign("/login");
+        return null;
     }
 
-    const response = await fetch(path, { ...options, headers });
-    const contentType = response.headers.get('content-type') || '';
-    const payload = contentType.includes('application/json') ? await response.json() : await response.text();
-
     if (!response.ok) {
-        const message = payload && payload.message ? payload.message : 'Une erreur est survenue';
-        throw new Error(message);
+        throw new Error(payload.message || "Something went wrong.");
     }
 
     return payload;
 }
 
-async function paginatedFetch(path, key) {
-    const { page, perPage } = state.pagination[key];
-    const response = await apiFetch(`${path}?paginate=true&page=${page}&per_page=${perPage}`);
-    state.pagination[key].totalPages = Math.max(response.pagination.total_pages || 1, 1);
-    return response.items;
-}
-
-function updateStats(dashboard) {
-    if (!isDashboardPage) {
+function showToast(message, type = "success") {
+    const root = $("#toast-root");
+    if (!root) {
         return;
     }
-    document.querySelector('#stat-produits').textContent = dashboard.total_produits || 0;
-    document.querySelector('#stat-alertes').textContent = dashboard.alertes || 0;
-    const valeur = Number(dashboard.valeur_stock || 0).toLocaleString('fr-FR');
-    document.querySelector('#stat-valeur').textContent = `${valeur} FCFA`;
+    const toast = createElement("div", `toast toast-${type}`, message);
+    root.append(toast);
+    window.setTimeout(() => {
+        toast.classList.add("is-hidden");
+        window.setTimeout(() => toast.remove(), 240);
+    }, 2800);
 }
 
-function fillCategorySelects() {
-    if (!isDashboardPage) {
+function formatDate(value) {
+    if (!value) {
+        return "Never";
+    }
+    return new Date(value).toLocaleString();
+}
+
+function openConfirmModal({ title, message, onConfirm }) {
+    const root = $("#modal-root");
+    if (!root) {
         return;
     }
-    const categorySelect = document.querySelector('#product-category');
-    const previousCategory = categorySelect.value;
-    categorySelect.innerHTML = '';
-    state.categories.forEach((category) => {
-        const option = document.createElement('option');
-        option.value = category.id;
-        option.textContent = category.nom;
-        categorySelect.append(option);
+    state.modalBusy = false;
+    $("#modal-title").textContent = title;
+    $("#modal-message").textContent = message;
+    state.modalConfirm = onConfirm;
+    root.removeAttribute("hidden");
+    root.classList.add("is-visible");
+}
+
+function closeConfirmModal() {
+    const root = $("#modal-root");
+    if (!root) {
+        return;
+    }
+    root.classList.remove("is-visible");
+    root.setAttribute("hidden", "hidden");
+    state.modalConfirm = null;
+    state.modalBusy = false;
+    const confirmButton = $("#modal-confirm");
+    if (confirmButton) {
+        setButtonLoading(confirmButton, false);
+    }
+}
+
+function setButtonLoading(button, loading, loadingLabel) {
+    if (!button) {
+        return;
+    }
+    if (!button.dataset.originalLabel) {
+        button.dataset.originalLabel = button.textContent;
+    }
+    button.disabled = loading;
+    button.textContent = loading ? loadingLabel : button.dataset.originalLabel;
+}
+
+function canAccess(minRole) {
+    return roleRank[state.user.role] >= roleRank[minRole];
+}
+
+function applyRoleVisibility() {
+    document.querySelectorAll("[data-role-min]").forEach((element) => {
+        const minimumRole = element.dataset.roleMin;
+        const allowed = canAccess(minimumRole);
+        element.hidden = !allowed;
+        if (!allowed && element.matches("option")) {
+            element.disabled = true;
+        }
     });
-    if (previousCategory) {
-        categorySelect.value = previousCategory;
-    }
-
-    const movementSelect = document.querySelector('#movement-product');
-    const previousProduct = movementSelect.value;
-    movementSelect.innerHTML = '';
-    state.products.forEach((product) => {
-        const option = document.createElement('option');
-        option.value = product.id;
-        option.textContent = `${product.nom} (${product.quantite})`;
-        movementSelect.append(option);
-    });
-    if (previousProduct) {
-        movementSelect.value = previousProduct;
-    }
 }
 
-function renderCategories() {
-    if (!isDashboardPage) {
+function setActiveView(view) {
+    state.activeView = view;
+    document.querySelectorAll("[data-view]").forEach((section) => {
+        section.classList.toggle("is-active", section.dataset.view === view);
+    });
+    document.querySelectorAll("[data-view-link]").forEach((button) => {
+        button.classList.toggle("is-active", button.dataset.viewLink === view);
+    });
+
+    const titles = {
+        dashboard: ["Operations", "Dashboard"],
+        inventory: ["Inventory", "Current stock"],
+        products: ["Catalog", "Products"],
+        movements: ["Traceability", "Movements"],
+        users: ["Administration", "Users"],
+        settings: ["System", "Settings"],
+    };
+    const [kicker, title] = titles[view];
+    $("#view-kicker").textContent = kicker;
+    $("#view-title").textContent = title;
+}
+
+function renderRecentMovements(items) {
+    const body = $("#recent-movements-body");
+    const empty = $("#recent-movements-empty");
+    clearChildren(body);
+
+    if (items.length === 0) {
+        empty.hidden = false;
         return;
     }
-    const body = document.querySelector('#categories-body');
-    body.innerHTML = '';
-    state.pagedCategories.forEach((category) => {
-        const row = document.createElement('tr');
-        row.innerHTML = `
-            <td>${category.nom}</td>
-            <td>${category.description || ''}</td>
-            <td>
-                <div class="inline-actions">
-                    <button type="button" class="ghost-button small-button" data-action="edit-category" data-id="${category.id}">Modifier</button>
-                    <button type="button" class="danger-button small-button" data-action="delete-category" data-id="${category.id}">Supprimer</button>
-                </div>
-            </td>
-        `;
+    empty.hidden = true;
+
+    items.forEach((item) => {
+        const row = createElement("tr");
+        [
+            formatDate(item.created_at),
+            `${item.sku} · ${item.product_name}`,
+            item.movement_type,
+            String(item.quantity),
+            String(item.resulting_stock),
+            item.created_by_name,
+        ].forEach((value) => row.append(createElement("td", "", value)));
+        body.append(row);
+    });
+}
+
+function renderDashboard() {
+    if (!state.dashboard) {
+        return;
+    }
+    $("#stat-products").textContent = state.dashboard.total_products;
+    $("#stat-low-stock").textContent = state.dashboard.low_stock_count;
+    $("#stat-inbound").textContent = state.dashboard.today_inbound;
+    $("#stat-outbound").textContent = state.dashboard.today_outbound;
+    renderRecentMovements(state.dashboard.recent_movements || []);
+}
+
+function renderInventory() {
+    const body = $("#inventory-body");
+    const empty = $("#inventory-empty");
+    clearChildren(body);
+
+    if (state.inventory.length === 0) {
+        empty.hidden = false;
+        return;
+    }
+    empty.hidden = true;
+
+    state.inventory.forEach((item) => {
+        const row = createElement("tr");
+        row.append(createElement("td", "", item.sku));
+        row.append(createElement("td", "", item.name));
+        row.append(createElement("td", "", item.category_name || "Uncategorized"));
+        row.append(createElement("td", "", String(item.current_stock)));
+
+        const statusCell = createElement("td");
+        const badge = createElement(
+            "span",
+            item.is_low_stock ? "badge badge-danger" : "badge badge-success",
+            item.is_low_stock ? "Low stock" : "Healthy"
+        );
+        statusCell.append(badge);
+        row.append(statusCell);
+        row.append(createElement("td", "", formatDate(item.last_movement_at)));
         body.append(row);
     });
 }
 
 function renderProducts() {
-    if (!isDashboardPage) {
+    const body = $("#products-body");
+    const empty = $("#products-empty");
+    clearChildren(body);
+
+    if (state.products.length === 0) {
+        empty.hidden = false;
         return;
     }
-    const body = document.querySelector('#products-body');
-    body.innerHTML = '';
-    state.pagedProducts.forEach((product) => {
-        const row = document.createElement('tr');
-        row.innerHTML = `
-            <td>${product.nom}</td>
-            <td>${product.categorie || ''}</td>
-            <td>${Number(product.prix_unitaire).toLocaleString('fr-FR')}</td>
-            <td>${product.quantite}</td>
-            <td>
-                <div class="inline-actions">
-                    <button type="button" class="ghost-button small-button" data-action="edit-product" data-id="${product.id}">Modifier</button>
-                    <button type="button" class="danger-button small-button" data-action="delete-product" data-id="${product.id}">Supprimer</button>
-                </div>
-            </td>
-        `;
+    empty.hidden = true;
+
+    state.products.forEach((item) => {
+        const row = createElement("tr");
+        row.append(createElement("td", "", item.sku));
+        row.append(createElement("td", "", item.name));
+        row.append(createElement("td", "", item.category_name || "Uncategorized"));
+        row.append(createElement("td", "", String(item.current_stock)));
+        row.append(createElement("td", "", item.is_active ? "Active" : "Inactive"));
+
+        const actionCell = createElement("td");
+        const actions = createElement("div", "inline-actions");
+        const editButton = createElement("button", "ghost-button small-button", "Edit");
+        editButton.type = "button";
+        editButton.addEventListener("click", () => populateProductForm(item));
+        actions.append(editButton);
+
+        if (canAccess("Manager")) {
+            const archiveButton = createElement("button", "danger-button small-button", "Archive");
+            archiveButton.type = "button";
+            archiveButton.addEventListener("click", () => {
+                openConfirmModal({
+                    title: "Archive product",
+                    message: `Archive ${item.name}? It will disappear from active inventory.`,
+                    onConfirm: async () => {
+                        await apiFetch(`/api/products/${item.id}`, { method: "DELETE" });
+                        showToast("Product archived.");
+                        await loadProducts();
+                        await loadInventory();
+                        await loadDashboard();
+                    },
+                });
+            });
+            actions.append(archiveButton);
+        }
+
+        actionCell.append(actions);
+        row.append(actionCell);
         body.append(row);
     });
 }
 
-function renderHistory() {
-    if (!isDashboardPage) {
+function renderMovements() {
+    const body = $("#movements-body");
+    const empty = $("#movements-empty");
+    clearChildren(body);
+
+    if (state.movements.length === 0) {
+        empty.hidden = false;
         return;
     }
-    const body = document.querySelector('#history-body');
-    body.innerHTML = '';
-    state.history.forEach((item) => {
-        const row = document.createElement('tr');
-        row.innerHTML = `
-            <td>${new Date(item.date_mouvement).toLocaleString('fr-FR')}</td>
-            <td>${item.produit}</td>
-            <td>${item.utilisateur}</td>
-            <td>${item.type_mouvement}</td>
-            <td>${item.quantite}</td>
-            <td>${item.motif || ''}</td>
-        `;
+    empty.hidden = true;
+
+    state.movements.forEach((item) => {
+        const row = createElement("tr");
+        [
+            formatDate(item.created_at),
+            `${item.sku} · ${item.product_name}`,
+            item.movement_type,
+            String(item.quantity),
+            String(item.previous_stock),
+            String(item.resulting_stock),
+            item.created_by_name,
+            item.reason || "—",
+        ].forEach((value) => row.append(createElement("td", "", value)));
         body.append(row);
     });
 }
 
-function updatePaginationLabels() {
-    if (!isDashboardPage) {
+function renderUsers() {
+    const body = $("#users-body");
+    const empty = $("#users-empty");
+    clearChildren(body);
+
+    if (state.users.length === 0) {
+        empty.hidden = false;
         return;
     }
-    document.querySelector('#categories-page').textContent = `Page ${state.pagination.categories.page} / ${state.pagination.categories.totalPages}`;
-    document.querySelector('#products-page').textContent = `Page ${state.pagination.products.page} / ${state.pagination.products.totalPages}`;
-    document.querySelector('#history-page').textContent = `Page ${state.pagination.history.page} / ${state.pagination.history.totalPages}`;
+    empty.hidden = true;
 
-    document.querySelector('#categories-prev').disabled = state.pagination.categories.page <= 1;
-    document.querySelector('#categories-next').disabled = state.pagination.categories.page >= state.pagination.categories.totalPages;
-    document.querySelector('#products-prev').disabled = state.pagination.products.page <= 1;
-    document.querySelector('#products-next').disabled = state.pagination.products.page >= state.pagination.products.totalPages;
-    document.querySelector('#history-prev').disabled = state.pagination.history.page <= 1;
-    document.querySelector('#history-next').disabled = state.pagination.history.page >= state.pagination.history.totalPages;
+    state.users.forEach((item) => {
+        const row = createElement("tr");
+        row.append(createElement("td", "", item.full_name));
+        row.append(createElement("td", "", item.email));
+        row.append(createElement("td", "", item.role));
+        row.append(createElement("td", "", item.is_active ? "Active" : "Inactive"));
+        row.append(createElement("td", "", formatDate(item.last_login_at)));
+
+        const actionCell = createElement("td");
+        const actions = createElement("div", "inline-actions");
+        const editButton = createElement("button", "ghost-button small-button", "Edit");
+        editButton.type = "button";
+        editButton.addEventListener("click", () => populateUserForm(item));
+        actions.append(editButton);
+
+        const resetButton = createElement("button", "ghost-button small-button", "Reset password");
+        resetButton.type = "button";
+        resetButton.addEventListener("click", async () => {
+            const newPassword = window.prompt(`Enter a new password for ${item.full_name}`);
+            if (!newPassword) {
+                return;
+            }
+            await apiFetch(`/api/users/${item.id}/reset-password`, {
+                method: "POST",
+                body: JSON.stringify({ password: newPassword }),
+            });
+            showToast("Password reset.");
+        });
+        actions.append(resetButton);
+
+        actionCell.append(actions);
+        row.append(actionCell);
+        body.append(row);
+    });
 }
 
-function resetCategoryForm() {
-    if (!categoryForm) {
+function fillCategoryOptions() {
+    const categorySelect = $("#product-category");
+    if (!categorySelect) {
         return;
     }
-    categoryForm.reset();
-    categoryForm.elements.id.value = '';
+    clearChildren(categorySelect);
+    state.categories.forEach((category) => {
+        const option = createElement("option", "", category.name);
+        option.value = category.id;
+        categorySelect.append(option);
+    });
+}
+
+function fillMovementProducts() {
+    const select = $("#movement-product");
+    if (!select) {
+        return;
+    }
+    const previousValue = select.value;
+    clearChildren(select);
+    state.products
+        .filter((product) => product.is_active)
+        .forEach((product) => {
+            const option = createElement(
+                "option",
+                "",
+                `${product.sku} · ${product.name} (${product.current_stock})`
+            );
+            option.value = product.id;
+            select.append(option);
+        });
+    if (previousValue) {
+        select.value = previousValue;
+    }
+    updateMovementPreview();
+}
+
+function populateProductForm(product) {
+    const form = $("#product-form");
+    form.elements.id.value = product.id;
+    form.elements.sku.value = product.sku;
+    form.elements.name.value = product.name;
+    form.elements.category_id.value = product.category_id;
+    form.elements.price.value = product.price;
+    form.elements.low_stock_threshold.value = product.low_stock_threshold;
+    form.elements.description.value = product.description || "";
+    setActiveView("products");
 }
 
 function resetProductForm() {
-    if (!productForm) {
-        return;
-    }
-    productForm.reset();
-    productForm.elements.id.value = '';
+    const form = $("#product-form");
+    form.reset();
+    form.elements.id.value = "";
+}
+
+function populateUserForm(user) {
+    const form = $("#user-form");
+    form.elements.id.value = user.id;
+    form.elements.full_name.value = user.full_name;
+    form.elements.email.value = user.email;
+    form.elements.email.disabled = true;
+    form.elements.role.value = user.role;
+    form.elements.password.value = "";
+    form.elements.is_active.value = user.is_active ? "true" : "false";
+    setActiveView("users");
+}
+
+function resetUserForm() {
+    const form = $("#user-form");
+    form.reset();
+    form.elements.id.value = "";
+    form.elements.email.disabled = false;
 }
 
 function updateSessionCopy() {
-    if (!sessionCopy) {
-        return;
+    $("#session-copy").textContent = `${state.user.full_name} · ${state.user.role}`;
+}
+
+function selectedMovementProduct() {
+    return state.products.find((product) => String(product.id) === $("#movement-product").value);
+}
+
+function updateMovementPreview() {
+    const product = selectedMovementProduct();
+    const quantity = Number($("#movement-quantity").value || 0);
+    const movementType = $("#movement-type").value;
+    const currentStock = product ? Number(product.current_stock) : 0;
+    let preview = currentStock;
+
+    if (movementType === "IN") {
+        preview = currentStock + quantity;
+    } else if (movementType === "OUT") {
+        preview = currentStock - quantity;
+    } else if (movementType === "ADJUSTMENT" && quantity > 0) {
+        preview = quantity;
     }
 
-    if (state.user && (state.user.nom || state.user.prenom)) {
-        sessionCopy.textContent = `Connecte en tant que ${state.user.nom || ''} ${state.user.prenom || ''}`.trim();
-        return;
-    }
+    $("#movement-current-stock").textContent = currentStock;
+    $("#movement-preview-stock").textContent = preview;
+}
 
-    if (state.user && state.user.email) {
-        sessionCopy.textContent = `Connecte avec ${state.user.email}`;
-        return;
-    }
-
-    sessionCopy.textContent = 'Plateforme active.';
+async function loadSession() {
+    const response = await apiFetch("/api/auth/me");
+    state.user = response.user;
+    updateSessionCopy();
+    applyRoleVisibility();
 }
 
 async function loadDashboard() {
-    const [dashboard, categories, pagedCategories, pagedProducts, pagedHistory, allProducts] = await Promise.all([
-        apiFetch('/api/stocks/dashboard'),
-        apiFetch('/api/categories/'),
-        paginatedFetch('/api/categories/', 'categories'),
-        paginatedFetch('/api/produits/', 'products'),
-        paginatedFetch('/api/stocks/historique', 'history'),
-        apiFetch('/api/produits/'),
-    ]);
+    state.dashboard = await apiFetch("/api/dashboard");
+    renderDashboard();
+}
 
-    state.categories = categories;
-    state.pagedCategories = pagedCategories;
-    state.products = allProducts;
-    state.pagedProducts = pagedProducts;
-    state.history = pagedHistory;
-    updateStats(dashboard);
-    renderCategories();
+async function loadCategories() {
+    const response = await apiFetch("/api/categories/");
+    state.categories = response.items;
+    fillCategoryOptions();
+}
+
+async function loadProducts() {
+    const query = ($("#products-search")?.value || "").trim();
+    const response = await apiFetch(`/api/products/?query=${encodeURIComponent(query)}`);
+    state.products = response.items;
     renderProducts();
-    renderHistory();
-    fillCategorySelects();
-    updatePaginationLabels();
+    fillMovementProducts();
 }
 
-if (loginForm) {
-    loginForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const formData = new FormData(loginForm);
-        const payload = Object.fromEntries(formData.entries());
-
-        try {
-            const response = await apiFetch('/api/auth/login', {
-                method: 'POST',
-                body: JSON.stringify(payload),
-            });
-            state.token = response.token;
-            state.user = response.user;
-            localStorage.setItem('gestion_stock_token', response.token);
-            localStorage.setItem('gestion_stock_user', JSON.stringify(response.user));
-            setStatus(`Connecte en tant que ${response.user.nom} ${response.user.prenom}`, 'success');
-            redirectTo(getDashboardPath());
-        } catch (error) {
-            setStatus(error.message, 'error');
-        }
-    });
+async function loadInventory() {
+    const query = ($("#inventory-search")?.value || "").trim();
+    const lowStockOnly = $("#inventory-low-stock")?.checked ? "true" : "false";
+    const response = await apiFetch(
+        `/api/inventory?query=${encodeURIComponent(query)}&low_stock_only=${lowStockOnly}`
+    );
+    state.inventory = response.items;
+    renderInventory();
 }
 
-if (signupForm) {
-    signupForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const formData = new FormData(signupForm);
-        const payload = Object.fromEntries(formData.entries());
-
-        try {
-            await apiFetch('/api/auth/register', {
-                method: 'POST',
-                body: JSON.stringify(payload),
-            });
-            signupForm.reset();
-            loginForm.elements.email.value = payload.email;
-            setAuthView('login');
-            setStatus('Compte cree. Connectez-vous pour entrer dans la plateforme.', 'success');
-        } catch (error) {
-            setStatus(error.message, 'error');
-        }
-    });
+async function loadMovements() {
+    const query = ($("#movements-search")?.value || "").trim();
+    const movementType = ($("#movements-type-filter")?.value || "").trim();
+    const response = await apiFetch(
+        `/api/movements?query=${encodeURIComponent(query)}&movement_type=${encodeURIComponent(movementType)}`
+    );
+    state.movements = response.items;
+    renderMovements();
 }
 
-if (logoutButton) {
-    logoutButton.addEventListener('click', () => {
-        state.token = '';
-        state.user = null;
-        localStorage.removeItem('gestion_stock_token');
-        localStorage.removeItem('gestion_stock_user');
-        setStatus('Session fermee');
-        redirectTo(getAuthPath());
-    });
+async function loadUsers() {
+    if (!canAccess("Admin")) {
+        return;
+    }
+    const response = await apiFetch("/api/users/");
+    state.users = response.items;
+    renderUsers();
 }
 
-if (loginTab) {
-    loginTab.addEventListener('click', () => setAuthView('login'));
+async function loadSettings() {
+    if (!canAccess("Admin")) {
+        return;
+    }
+    const response = await apiFetch("/api/settings/");
+    state.settings = response.settings;
+    $("#company-name").textContent = state.settings.company_name || "Gestion des Stock";
+    const form = $("#settings-form");
+    form.elements.company_name.value = state.settings.company_name || "";
+    form.elements.session_timeout_minutes.value = `${state.settings.session_timeout_minutes} minutes`;
 }
 
-if (signupTab) {
-    signupTab.addEventListener('click', () => setAuthView('signup'));
+async function refreshActiveView() {
+    const loaders = {
+        dashboard: loadDashboard,
+        inventory: loadInventory,
+        products: loadProducts,
+        movements: loadMovements,
+        users: loadUsers,
+        settings: loadSettings,
+    };
+    await loaders[state.activeView]();
 }
 
-if (refreshButton) {
-    refreshButton.addEventListener('click', async () => {
-        if (!state.token) {
-            setStatus('Connectez-vous avant d actualiser', 'error');
-            return;
-        }
-        try {
-            await loadDashboard();
-            setStatus('Donnees actualisees', 'success');
-        } catch (error) {
-            setStatus(error.message, 'error');
-        }
-    });
+async function bootstrapApp() {
+    closeConfirmModal();
+    await loadSession();
+    await loadCategories();
+    await Promise.all([
+        loadDashboard(),
+        loadInventory(),
+        loadProducts(),
+        loadMovements(),
+        loadUsers(),
+        loadSettings(),
+    ]);
 }
 
-if (categoryForm) {
-    categoryForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const formData = new FormData(categoryForm);
-        const payload = Object.fromEntries(formData.entries());
-        const categoryId = payload.id;
-        delete payload.id;
-
-        try {
-            await apiFetch(categoryId ? `/api/categories/${categoryId}` : '/api/categories/', {
-                method: categoryId ? 'PUT' : 'POST',
-                body: JSON.stringify(payload),
-            });
-            resetCategoryForm();
-            await loadDashboard();
-            setStatus('Categorie enregistree', 'success');
-        } catch (error) {
-            setStatus(error.message, 'error');
-        }
-    });
-}
-
-if (productForm) {
-    productForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const formData = new FormData(productForm);
-        const payload = Object.fromEntries(formData.entries());
-        const productId = payload.id;
-        delete payload.id;
-
-        try {
-            await apiFetch(productId ? `/api/produits/${productId}` : '/api/produits/', {
-                method: productId ? 'PUT' : 'POST',
-                body: JSON.stringify(payload),
-            });
-            resetProductForm();
-            await loadDashboard();
-            setStatus('Produit enregistre', 'success');
-        } catch (error) {
-            setStatus(error.message, 'error');
-        }
-    });
-}
-
-if (movementForm) {
-    movementForm.addEventListener('submit', async (event) => {
-        event.preventDefault();
-        const formData = new FormData(movementForm);
-        const payload = Object.fromEntries(formData.entries());
-
-        try {
-            await apiFetch('/api/stocks/mouvement', {
-                method: 'POST',
-                body: JSON.stringify(payload),
-            });
-            movementForm.reset();
-            await loadDashboard();
-            setStatus('Mouvement enregistre', 'success');
-        } catch (error) {
-            setStatus(error.message, 'error');
-        }
-    });
-}
-
-document.addEventListener('click', async (event) => {
-    const target = event.target;
-    if (!(target instanceof HTMLElement)) {
+function bindLoginPage() {
+    const form = $("#login-form");
+    if (!form) {
         return;
     }
 
-    const { action, id } = target.dataset;
-    if (!action || !id) {
+    const status = $("#login-status");
+    const submitButton = $("#login-submit");
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(form).entries());
+        setButtonLoading(submitButton, true, "Signing in...");
+        status.textContent = "Checking your credentials...";
+
+        try {
+            await apiFetch("/api/auth/login", {
+                method: "POST",
+                body: JSON.stringify(payload),
+            });
+            window.location.assign("/app");
+        } catch (error) {
+            status.textContent = error.message;
+            showToast(error.message, "error");
+        } finally {
+            setButtonLoading(submitButton, false);
+        }
+    });
+}
+
+function bindAppPage() {
+    if (!$(".app-shell")) {
         return;
     }
 
-    try {
-        if (action === 'edit-category') {
-            const category = state.categories.find((item) => String(item.id) === id);
-            if (!category) {
+    closeConfirmModal();
+
+    $("#refresh-button").addEventListener("click", async () => {
+        const button = $("#refresh-button");
+        setButtonLoading(button, true, "Refreshing...");
+        try {
+            await Promise.all([
+                loadDashboard(),
+                loadInventory(),
+                loadProducts(),
+                loadMovements(),
+                loadUsers(),
+                loadSettings(),
+            ]);
+            showToast("Data refreshed.");
+        } finally {
+            setButtonLoading(button, false);
+        }
+    });
+
+    $("#logout-button").addEventListener("click", async () => {
+        await apiFetch("/api/auth/logout", { method: "POST" });
+        window.location.assign("/login");
+    });
+
+    document.querySelectorAll("[data-view-link]").forEach((button) => {
+        button.addEventListener("click", async () => {
+            if (button.hidden) {
                 return;
             }
-            categoryForm.elements.id.value = category.id;
-            categoryForm.elements.nom.value = category.nom;
-            categoryForm.elements.description.value = category.description || '';
-        }
-
-        if (action === 'delete-category') {
-            await apiFetch(`/api/categories/${id}`, { method: 'DELETE' });
-            await loadDashboard();
-            setStatus('Categorie supprimee', 'success');
-        }
-
-        if (action === 'edit-product') {
-            const product = state.products.find((item) => String(item.id) === id);
-            if (!product) {
-                return;
-            }
-            productForm.elements.id.value = product.id;
-            productForm.elements.nom.value = product.nom;
-            productForm.elements.description.value = product.description || '';
-            productForm.elements.prix_unitaire.value = product.prix_unitaire;
-            productForm.elements.seuil_alerte.value = product.seuil_alerte;
-            productForm.elements.categorie_id.value = product.categorie_id;
-        }
-
-        if (action === 'delete-product') {
-            await apiFetch(`/api/produits/${id}`, { method: 'DELETE' });
-            await loadDashboard();
-            setStatus('Produit supprime', 'success');
-        }
-    } catch (error) {
-        setStatus(error.message, 'error');
-    }
-});
-
-function changePage(key, direction) {
-    const nextPage = state.pagination[key].page + direction;
-    if (nextPage < 1 || nextPage > state.pagination[key].totalPages) {
-        return;
-    }
-    state.pagination[key].page = nextPage;
-    loadDashboard().catch((error) => setStatus(error.message, 'error'));
-}
-
-if (document.querySelector('#categories-prev')) {
-    document.querySelector('#categories-prev').addEventListener('click', () => changePage('categories', -1));
-    document.querySelector('#categories-next').addEventListener('click', () => changePage('categories', 1));
-    document.querySelector('#products-prev').addEventListener('click', () => changePage('products', -1));
-    document.querySelector('#products-next').addEventListener('click', () => changePage('products', 1));
-    document.querySelector('#history-prev').addEventListener('click', () => changePage('history', -1));
-    document.querySelector('#history-next').addEventListener('click', () => changePage('history', 1));
-}
-
-if (resetCategoryButton) {
-    resetCategoryButton.addEventListener('click', resetCategoryForm);
-}
-
-if (resetProductButton) {
-    resetProductButton.addEventListener('click', resetProductForm);
-}
-
-if (passwordToggles.length > 0) {
-    passwordToggles.forEach((toggle) => {
-        toggle.addEventListener('change', (event) => {
-            const target = event.currentTarget;
-            if (!(target instanceof HTMLInputElement)) {
-                return;
-            }
-
-            setPasswordVisibility(target.dataset.togglePassword, target.checked);
+            setActiveView(button.dataset.viewLink);
+            await refreshActiveView();
         });
     });
+
+    $("#inventory-search").addEventListener("input", () => {
+        loadInventory().catch((error) => showToast(error.message, "error"));
+    });
+    $("#inventory-low-stock").addEventListener("change", () => {
+        loadInventory().catch((error) => showToast(error.message, "error"));
+    });
+    $("#products-search").addEventListener("input", () => {
+        loadProducts().catch((error) => showToast(error.message, "error"));
+    });
+    $("#movements-search").addEventListener("input", () => {
+        loadMovements().catch((error) => showToast(error.message, "error"));
+    });
+    $("#movements-type-filter").addEventListener("change", () => {
+        loadMovements().catch((error) => showToast(error.message, "error"));
+    });
+    $("#movement-product").addEventListener("change", updateMovementPreview);
+    $("#movement-type").addEventListener("change", updateMovementPreview);
+    $("#movement-quantity").addEventListener("input", updateMovementPreview);
+
+    $("#reset-product").addEventListener("click", resetProductForm);
+    $("#reset-user").addEventListener("click", resetUserForm);
+
+    $("#product-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const formData = new FormData(form);
+        const id = formData.get("id");
+        const payload = Object.fromEntries(formData.entries());
+        delete payload.id;
+        const submitButton = form.querySelector("button[type='submit']");
+        setButtonLoading(submitButton, true, "Saving...");
+
+        try {
+            await apiFetch(id ? `/api/products/${id}` : "/api/products/", {
+                method: id ? "PUT" : "POST",
+                body: JSON.stringify(payload),
+            });
+            showToast(id ? "Product updated." : "Product created.");
+            resetProductForm();
+            await Promise.all([loadProducts(), loadInventory(), loadDashboard()]);
+        } catch (error) {
+            showToast(error.message, "error");
+        } finally {
+            setButtonLoading(submitButton, false);
+        }
+    });
+
+    $("#movement-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const payload = Object.fromEntries(new FormData(form).entries());
+        payload.idempotency_key = window.crypto.randomUUID();
+        const submitButton = $("#movement-submit");
+        setButtonLoading(submitButton, true, "Recording...");
+
+        try {
+            const response = await apiFetch("/api/movements", {
+                method: "POST",
+                body: JSON.stringify(payload),
+            });
+            showToast(response.message);
+            form.reset();
+            updateMovementPreview();
+            await Promise.all([loadDashboard(), loadInventory(), loadProducts(), loadMovements()]);
+        } catch (error) {
+            showToast(error.message, "error");
+        } finally {
+            setButtonLoading(submitButton, false);
+        }
+    });
+
+    $("#user-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const formData = new FormData(form);
+        const id = formData.get("id");
+        const payload = Object.fromEntries(formData.entries());
+        delete payload.id;
+        if (id) {
+            delete payload.password;
+            delete payload.email;
+        }
+
+        const submitButton = form.querySelector("button[type='submit']");
+        setButtonLoading(submitButton, true, "Saving...");
+
+        try {
+            await apiFetch(id ? `/api/users/${id}` : "/api/users/", {
+                method: id ? "PUT" : "POST",
+                body: JSON.stringify(payload),
+            });
+            showToast(id ? "User updated." : "User created.");
+            resetUserForm();
+            await loadUsers();
+        } catch (error) {
+            showToast(error.message, "error");
+        } finally {
+            setButtonLoading(submitButton, false);
+        }
+    });
+
+    $("#settings-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const payload = {
+            company_name: form.elements.company_name.value,
+        };
+        const submitButton = form.querySelector("button[type='submit']");
+        setButtonLoading(submitButton, true, "Saving...");
+
+        try {
+            await apiFetch("/api/settings/", {
+                method: "PUT",
+                body: JSON.stringify(payload),
+            });
+            showToast("Settings updated.");
+            await loadSettings();
+        } catch (error) {
+            showToast(error.message, "error");
+        } finally {
+            setButtonLoading(submitButton, false);
+        }
+    });
+
+    document.querySelectorAll("[data-close-modal]").forEach((element) => {
+        element.addEventListener("click", closeConfirmModal);
+    });
+    $("#modal-confirm").addEventListener("click", async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (state.modalBusy) {
+            return;
+        }
+        state.modalBusy = true;
+        const confirmButton = event.currentTarget;
+        setButtonLoading(confirmButton, true, "Working...");
+        const onConfirm = state.modalConfirm;
+        closeConfirmModal();
+        if (typeof onConfirm === "function") {
+            try {
+                await onConfirm();
+            } catch (error) {
+                showToast(error.message, "error");
+            } finally {
+                setButtonLoading(confirmButton, false);
+                state.modalBusy = false;
+            }
+        }
+    });
+
+    bootstrapApp().catch((error) => {
+        showToast(error.message, "error");
+    });
 }
 
-if (state.token) {
-    updatePlatformVisibility();
-    if (isDashboardPage) {
-        updateSessionCopy();
-        loadDashboard()
-            .then(() => setStatus('Session restauree', 'success'))
-            .catch((error) => {
-                localStorage.removeItem('gestion_stock_token');
-                localStorage.removeItem('gestion_stock_user');
-                state.token = '';
-                state.user = null;
-                updatePlatformVisibility();
-                setStatus(error.message, 'error');
-            });
-    }
-} else {
-    updatePlatformVisibility();
-    if (isAuthPage) {
-        setAuthView('login');
-    }
-}
+window.addEventListener("pageshow", () => {
+    closeConfirmModal();
+});
+
+bindLoginPage();
+bindAppPage();

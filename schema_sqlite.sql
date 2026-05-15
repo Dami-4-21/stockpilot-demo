@@ -1,96 +1,93 @@
 PRAGMA foreign_keys = ON;
 
-CREATE TABLE IF NOT EXISTS utilisateurs (
+CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom TEXT NOT NULL,
-    prenom TEXT NOT NULL,
+    full_name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
-    mot_de_passe TEXT NOT NULL,
-    role TEXT NOT NULL DEFAULT 'gestionnaire',
-    actif INTEGER NOT NULL DEFAULT 1,
-    date_creation TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('Admin', 'Manager', 'Employee')),
+    is_active INTEGER NOT NULL DEFAULT 1,
+    last_login_at TEXT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS categories (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom TEXT NOT NULL UNIQUE,
-    description TEXT NULL
+    name TEXT NOT NULL UNIQUE,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER NULL,
+    updated_by INTEGER NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (created_by) REFERENCES users(id),
+    FOREIGN KEY (updated_by) REFERENCES users(id)
 );
 
-CREATE TABLE IF NOT EXISTS produits (
+CREATE TABLE IF NOT EXISTS products (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    nom TEXT NOT NULL,
+    sku TEXT NOT NULL,
+    name TEXT NOT NULL,
     description TEXT NULL,
-    prix_unitaire REAL NOT NULL DEFAULT 0,
-    seuil_alerte INTEGER NOT NULL DEFAULT 5,
-    categorie_id INTEGER NOT NULL,
-    FOREIGN KEY (categorie_id) REFERENCES categories(id)
+    price REAL NOT NULL DEFAULT 0,
+    low_stock_threshold INTEGER NOT NULL DEFAULT 5,
+    category_id INTEGER NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_by INTEGER NULL,
+    updated_by INTEGER NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (category_id) REFERENCES categories(id),
+    FOREIGN KEY (created_by) REFERENCES users(id),
+    FOREIGN KEY (updated_by) REFERENCES users(id)
 );
 
-CREATE TABLE IF NOT EXISTS stocks (
-    produit_id INTEGER PRIMARY KEY,
-    quantite INTEGER NOT NULL DEFAULT 0,
-    FOREIGN KEY (produit_id) REFERENCES produits(id) ON DELETE CASCADE
+CREATE UNIQUE INDEX IF NOT EXISTS idx_products_sku ON products(sku);
+
+CREATE TABLE IF NOT EXISTS stock_levels (
+    product_id INTEGER PRIMARY KEY,
+    quantity INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS mouvements (
+CREATE TABLE IF NOT EXISTS stock_movements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    produit_id INTEGER NOT NULL,
-    utilisateur_id INTEGER NOT NULL,
-    type_mouvement TEXT NOT NULL CHECK (type_mouvement IN ('entree', 'sortie')),
-    quantite INTEGER NOT NULL,
-    motif TEXT NULL,
-    date_mouvement TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (produit_id) REFERENCES produits(id),
-    FOREIGN KEY (utilisateur_id) REFERENCES utilisateurs(id)
+    product_id INTEGER NOT NULL,
+    movement_type TEXT NOT NULL CHECK (movement_type IN ('IN', 'OUT', 'ADJUSTMENT')),
+    quantity INTEGER NOT NULL,
+    previous_stock INTEGER NOT NULL,
+    resulting_stock INTEGER NOT NULL,
+    reason TEXT NULL,
+    created_by INTEGER NOT NULL,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (product_id) REFERENCES products(id),
+    FOREIGN KEY (created_by) REFERENCES users(id)
 );
 
-INSERT INTO utilisateurs (nom, prenom, email, mot_de_passe, role, actif)
-SELECT 'Admin', 'Stock', 'admin@gestion.local', '$2b$12$oIHi986b7onvga9KJ40Es.rAcjGSnhFk63TD.7qASCTKo9wyQmENS', 'admin', 1
-WHERE NOT EXISTS (
-    SELECT 1 FROM utilisateurs WHERE email = 'admin@gestion.local'
+CREATE INDEX IF NOT EXISTS idx_stock_movements_created_at ON stock_movements(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_stock_movements_product_created_at ON stock_movements(product_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_user_id INTEGER NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id INTEGER NULL,
+    details TEXT NULL,
+    ip_address TEXT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (actor_user_id) REFERENCES users(id)
 );
 
-INSERT INTO categories (nom, description)
-SELECT 'Informatique', 'Materiel et accessoires numeriques'
-WHERE NOT EXISTS (
-    SELECT 1 FROM categories WHERE nom = 'Informatique'
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_by INTEGER NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (updated_by) REFERENCES users(id)
 );
-
-INSERT INTO categories (nom, description)
-SELECT 'Bureau', 'Consommables et fournitures'
-WHERE NOT EXISTS (
-    SELECT 1 FROM categories WHERE nom = 'Bureau'
-);
-
-INSERT INTO produits (nom, description, prix_unitaire, seuil_alerte, categorie_id)
-SELECT 'Clavier mecanique', 'Clavier pour poste de travail', 35000, 4, c.id
-FROM categories c
-WHERE c.nom = 'Informatique'
-  AND NOT EXISTS (
-      SELECT 1 FROM produits WHERE nom = 'Clavier mecanique'
-  );
-
-INSERT INTO produits (nom, description, prix_unitaire, seuil_alerte, categorie_id)
-SELECT 'Ramette A4', 'Papier imprimante 80g', 4500, 10, c.id
-FROM categories c
-WHERE c.nom = 'Bureau'
-  AND NOT EXISTS (
-      SELECT 1 FROM produits WHERE nom = 'Ramette A4'
-  );
-
-INSERT INTO stocks (produit_id, quantite)
-SELECT p.id, 12
-FROM produits p
-WHERE p.nom = 'Clavier mecanique'
-  AND NOT EXISTS (
-      SELECT 1 FROM stocks WHERE produit_id = p.id
-  );
-
-INSERT INTO stocks (produit_id, quantite)
-SELECT p.id, 40
-FROM produits p
-WHERE p.nom = 'Ramette A4'
-  AND NOT EXISTS (
-      SELECT 1 FROM stocks WHERE produit_id = p.id
-  );

@@ -1,98 +1,55 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required, get_jwt_identity
-from app import get_db
+from flask import Blueprint, g, jsonify, request
 
-stocks_bp = Blueprint('stocks', __name__)
+from app.permissions import api_login_required, api_roles_required
+from app.services.inventory_service import InventoryService
+from app.validators import optional_text, parse_json_payload, require_int, require_text
 
-@stocks_bp.route('/', methods=['GET'])
-@jwt_required()
-def get_stocks():
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT p.id, p.nom, p.seuil_alerte,
-                   COALESCE(s.quantite, 0) as quantite,
-                   CASE WHEN COALESCE(s.quantite,0) <= p.seuil_alerte
-                        THEN 1 ELSE 0 END as alerte
-            FROM produits p
-            LEFT JOIN stocks s ON p.id = s.produit_id
-            ORDER BY p.nom
-        """)
-        stocks = cursor.fetchall()
-        cursor.close()
-        conn.close()
-        return jsonify(stocks), 200
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
 
-@stocks_bp.route('/mouvement', methods=['POST'])
-@jwt_required()
-def add_mouvement():
-    data         = request.get_json()
-    current_user = get_jwt_identity()
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT quantite FROM stocks WHERE produit_id = %s",
-            (data['produit_id'],)
-        )
-        stock = cursor.fetchone()
-        if not stock:
-            return jsonify({'message': 'Produit introuvable'}), 404
-        quantite_actuelle = stock['quantite']
-        if data['type_mouvement'] == 'sortie':
-            if data['quantite'] > quantite_actuelle:
-                return jsonify({
-                    'message': f'Stock insuffisant. Disponible: {quantite_actuelle}'
-                }), 400
-            nouvelle_quantite = quantite_actuelle - data['quantite']
-        else:
-            nouvelle_quantite = quantite_actuelle + data['quantite']
-        cursor.execute(
-            "UPDATE stocks SET quantite = %s WHERE produit_id = %s",
-            (nouvelle_quantite, data['produit_id'])
-        )
-        cursor.execute("""
-            INSERT INTO mouvements
-                (produit_id, utilisateur_id, type_mouvement, quantite, motif)
-            VALUES (%s, %s, %s, %s, %s)
-        """, (
-            data['produit_id'], current_user['id'],
-            data['type_mouvement'], data['quantite'],
-            data.get('motif', '')
-        ))
-        conn.commit()
-        cursor.close()
-        conn.close()
-        return jsonify({
-            'message': 'Mouvement enregistre',
-            'nouvelle_quantite': nouvelle_quantite
-        }), 201
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
+stocks_bp = Blueprint("inventory", __name__)
 
-@stocks_bp.route('/historique', methods=['GET'])
-@jwt_required()
-def get_historique():
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT m.id, p.nom as produit,
-                   u.nom as utilisateur,
-                   m.type_mouvement, m.quantite,
-                   m.motif, m.date_mouvement
-            FROM mouvements m
-            JOIN produits p     ON m.produit_id     = p.id
-            JOIN utilisateurs u ON m.utilisateur_id = u.id
-            ORDER BY m.date_mouvement DESC
-            LIMIT 100
-        """)
-        historique = cursor.fetchall()
-        cursor.close()
-        conn.close()
-        return jsonify(historique), 200
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
+
+@stocks_bp.route("/dashboard", methods=["GET"])
+@api_login_required
+def dashboard():
+    return jsonify(InventoryService.dashboard()), 200
+
+
+@stocks_bp.route("/inventory", methods=["GET"])
+@api_login_required
+def inventory():
+    query = (request.args.get("query") or "").strip()
+    low_stock_only = request.args.get("low_stock_only", "false").lower() == "true"
+    return jsonify({"items": InventoryService.inventory(query, low_stock_only)}), 200
+
+
+@stocks_bp.route("/movements", methods=["GET"])
+@api_login_required
+def movements():
+    filters = {
+        "query": (request.args.get("query") or "").strip(),
+        "movement_type": (request.args.get("movement_type") or "").strip().upper(),
+    }
+    if not filters["movement_type"]:
+        filters["movement_type"] = None
+    return jsonify({"items": InventoryService.movements(filters)}), 200
+
+
+@stocks_bp.route("/movements", methods=["POST"])
+@api_roles_required("Admin", "Manager", "Employee")
+def create_movement():
+    payload = parse_json_payload(request)
+    movement_type = require_text(payload, "movement_type", "Movement type", 20).upper()
+    if movement_type == "ADJUSTMENT" and g.current_user["role"] != "Admin":
+        return jsonify({"message": "Only admins can create adjustments."}), 403
+
+    result = InventoryService.create_movement(
+        product_id=require_int(payload, "product_id", "Product", 1),
+        movement_type=movement_type,
+        quantity=require_int(payload, "quantity", "Quantity", 1),
+        reason=optional_text(payload, "reason", 280),
+        created_by=g.current_user["id"],
+        idempotency_key=require_text(payload, "idempotency_key", "Submission key", 80),
+    )
+    status_code = 200 if result["duplicate"] else 201
+    message = "Movement already processed." if result["duplicate"] else "Movement recorded."
+    return jsonify({"message": message, **result}), status_code

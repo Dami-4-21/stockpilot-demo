@@ -1,4 +1,5 @@
 venv/
+.venv/
 __pycache__/
 *.pyc
 *.pyo
@@ -6,3 +7,6 @@ __pycache__/
 .Python
 .pytest_cache/
 .mypy_cache/
+instance/
+*.sqlite3
+.env

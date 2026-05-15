@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Not Found</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body class="state-page">
+    <main class="state-card">
+        <h1>Page not found</h1>
+        <p>The page you requested does not exist.</p>
+        <a class="ghost-button link-button" href="{{ url_for('home_page') }}">Back to application</a>
+    </main>
+</body>
+</html>

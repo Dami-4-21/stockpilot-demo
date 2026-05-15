@@ -1,93 +1,101 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required
-from app import get_db
+from flask import Blueprint, g, jsonify, request
 
-produits_bp = Blueprint('produits', __name__)
+from app.permissions import api_login_required, api_roles_required
+from app.services.audit_service import AuditService
+from app.services.catalog_service import CatalogService
+from app.validators import optional_text, parse_json_payload, require_decimal, require_int, require_text
 
-@produits_bp.route('/', methods=['GET'])
-@jwt_required()
-def get_produits():
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute("""
-            SELECT p.id, p.nom, p.description, p.prix_unitaire,
-                   p.seuil_alerte, c.nom as categorie,
-                   COALESCE(s.quantite, 0) as quantite
-            FROM produits p
-            LEFT JOIN categories c ON p.categorie_id = c.id
-            LEFT JOIN stocks s     ON p.id = s.produit_id
-            ORDER BY p.nom
-        """)
-        produits = cursor.fetchall()
-        cursor.close()
-        conn.close()
-        return jsonify(produits), 200
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
 
-@produits_bp.route('/', methods=['POST'])
-@jwt_required()
-def add_produit():
-    data = request.get_json()
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute("""
-            INSERT INTO produits
-                (nom, description, prix_unitaire, seuil_alerte, categorie_id)
-            VALUES (%s, %s, %s, %s, %s)
-        """, (
-            data['nom'],
-            data.get('description', ''),
-            data['prix_unitaire'],
-            data.get('seuil_alerte', 5),
-            data['categorie_id']
-        ))
-        produit_id = cursor.lastrowid
-        cursor.execute(
-            "INSERT INTO stocks (produit_id, quantite) VALUES (%s, 0)",
-            (produit_id,)
-        )
-        conn.commit()
-        cursor.close()
-        conn.close()
-        return jsonify({'message': 'Produit ajoute', 'id': produit_id}), 201
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
+produits_bp = Blueprint("products", __name__)
 
-@produits_bp.route('/<int:id>', methods=['PUT'])
-@jwt_required()
-def update_produit(id):
-    data = request.get_json()
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute("""
-            UPDATE produits
-            SET nom=%s, description=%s, prix_unitaire=%s, seuil_alerte=%s
-            WHERE id=%s
-        """, (
-            data['nom'], data.get('description', ''),
-            data['prix_unitaire'], data.get('seuil_alerte', 5), id
-        ))
-        conn.commit()
-        cursor.close()
-        conn.close()
-        return jsonify({'message': 'Produit modifie'}), 200
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
 
-@produits_bp.route('/<int:id>', methods=['DELETE'])
-@jwt_required()
-def delete_produit(id):
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute("DELETE FROM produits WHERE id = %s", (id,))
-        conn.commit()
-        cursor.close()
-        conn.close()
-        return jsonify({'message': 'Produit supprime'}), 200
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
+@produits_bp.route("/", methods=["GET"])
+@api_login_required
+def list_products():
+    query = (request.args.get("query") or "").strip()
+    category_id = request.args.get("category_id", type=int)
+    include_inactive = request.args.get("include_inactive", "false").lower() == "true"
+    items = CatalogService.list_products(query, category_id, include_inactive)
+    return jsonify({"items": items}), 200
+
+
+@produits_bp.route("/<int:product_id>", methods=["GET"])
+@api_login_required
+def get_product(product_id):
+    return jsonify({"item": CatalogService.get_product(product_id)}), 200
+
+
+@produits_bp.route("/", methods=["POST"])
+@api_roles_required("Admin", "Manager")
+def create_product():
+    payload = parse_json_payload(request)
+    product_id = CatalogService.save_product(
+        None,
+        {
+            "sku": require_text(payload, "sku", "SKU", 80).upper(),
+            "name": require_text(payload, "name", "Product name", 160),
+            "description": optional_text(payload, "description", 500),
+            "price": require_decimal(payload, "price", "Unit price", 0),
+            "low_stock_threshold": require_int(
+                payload, "low_stock_threshold", "Low stock threshold", 0
+            ),
+            "category_id": require_int(payload, "category_id", "Category", 1),
+        },
+        g.current_user["id"],
+    )
+    AuditService.log(
+        action="product_created",
+        target_type="product",
+        target_id=product_id,
+        actor_user_id=g.current_user["id"],
+    )
+    from app.db import get_db
+
+    get_db().commit()
+    return jsonify({"message": "Product created.", "id": product_id}), 201
+
+
+@produits_bp.route("/<int:product_id>", methods=["PUT"])
+@api_roles_required("Admin", "Manager")
+def update_product(product_id):
+    payload = parse_json_payload(request)
+    CatalogService.save_product(
+        product_id,
+        {
+            "sku": require_text(payload, "sku", "SKU", 80).upper(),
+            "name": require_text(payload, "name", "Product name", 160),
+            "description": optional_text(payload, "description", 500),
+            "price": require_decimal(payload, "price", "Unit price", 0),
+            "low_stock_threshold": require_int(
+                payload, "low_stock_threshold", "Low stock threshold", 0
+            ),
+            "category_id": require_int(payload, "category_id", "Category", 1),
+        },
+        g.current_user["id"],
+    )
+    AuditService.log(
+        action="product_updated",
+        target_type="product",
+        target_id=product_id,
+        actor_user_id=g.current_user["id"],
+    )
+    from app.db import get_db
+
+    get_db().commit()
+    return jsonify({"message": "Product updated."}), 200
+
+
+@produits_bp.route("/<int:product_id>", methods=["DELETE"])
+@api_roles_required("Admin", "Manager")
+def archive_product(product_id):
+    CatalogService.archive_product(product_id, g.current_user["id"])
+    AuditService.log(
+        action="product_archived",
+        target_type="product",
+        target_id=product_id,
+        actor_user_id=g.current_user["id"],
+    )
+    from app.db import get_db
+
+    get_db().commit()
+    return jsonify({"message": "Product archived."}), 200

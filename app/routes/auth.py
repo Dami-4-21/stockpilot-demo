@@ -1,46 +1,30 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import create_access_token, jwt_required, get_jwt_identity
-from app import get_db
+from flask import Blueprint, g, jsonify, request
 
-auth_bp = Blueprint('auth', __name__)
+from app.permissions import api_login_required
+from app.services.auth_service import AuthService
+from app.validators import parse_json_payload, require_text
 
-@auth_bp.route('/login', methods=['POST'])
+
+auth_bp = Blueprint("auth", __name__)
+
+
+@auth_bp.route("/login", methods=["POST"])
 def login():
-    data = request.get_json()
-    if not data or not data.get('email') or not data.get('mot_de_passe'):
-        return jsonify({'message': 'Email et mot de passe requis'}), 400
-    try:
-        conn   = get_db()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT * FROM utilisateurs WHERE email = %s AND actif = 1",
-            (data['email'],)
-        )
-        user = cursor.fetchone()
-        cursor.close()
-        conn.close()
-        if not user or user['mot_de_passe'] != data['mot_de_passe']:
-            return jsonify({'message': 'Email ou mot de passe incorrect'}), 401
-        token = create_access_token(identity={
-            'id':    user['id'],
-            'email': user['email'],
-            'role':  user['role']
-        })
-        return jsonify({
-            'message': 'Connexion reussie',
-            'token': token,
-            'user': {
-                'id':     user['id'],
-                'nom':    user['nom'],
-                'prenom': user['prenom'],
-                'email':  user['email'],
-                'role':   user['role']
-            }
-        }), 200
-    except Exception as e:
-        return jsonify({'message': str(e)}), 500
+    payload = parse_json_payload(request)
+    email = require_text(payload, "email", "Email", max_length=150).lower()
+    password = require_text(payload, "password", "Password", max_length=255)
+    user = AuthService.login(email, password)
+    return jsonify({"message": "Welcome back.", "user": user}), 200
 
-@auth_bp.route('/me', methods=['GET'])
-@jwt_required()
+
+@auth_bp.route("/logout", methods=["POST"])
+@api_login_required
+def logout():
+    AuthService.logout()
+    return jsonify({"message": "You have been logged out."}), 200
+
+
+@auth_bp.route("/me", methods=["GET"])
+@api_login_required
 def me():
-    return jsonify(get_jwt_identity()), 200
+    return jsonify({"user": g.current_user}), 200

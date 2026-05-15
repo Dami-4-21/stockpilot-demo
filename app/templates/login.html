@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign In | Gestion des Stock</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body class="auth-body">
+    <main class="auth-layout">
+        <section class="auth-hero">
+            <p class="eyebrow">Inventory Platform</p>
+            <h1>Reliable stock control for daily operations.</h1>
+            <p class="hero-copy">
+                Track products, record movements, review low stock alerts, and manage users from a single secure workspace.
+            </p>
+            <div class="hero-points">
+                <span>Role-based access</span>
+                <span>Traceable stock movements</span>
+                <span>Professional dashboard</span>
+            </div>
+        </section>
+
+        <section class="auth-card">
+            <div class="panel-heading">
+                <div>
+                    <p class="section-kicker">Secure Sign-In</p>
+                    <h2>Welcome back</h2>
+                </div>
+            </div>
+
+            <form id="login-form" class="stack-form">
+                <label>
+                    <span>Email</span>
+                    <input type="email" name="email" autocomplete="username" required>
+                </label>
+                <label>
+                    <span>Password</span>
+                    <input type="password" name="password" autocomplete="current-password" required>
+                </label>
+                <button type="submit" id="login-submit">Sign in</button>
+            </form>
+
+            <p id="login-status" class="status-text">Use your administrator-issued credentials to access the platform.</p>
+        </section>
+    </main>
+
+    <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="true"></div>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
